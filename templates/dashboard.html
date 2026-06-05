@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dashboard — API Graveyard</title>
+<link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body class="dash-page">
+
+<nav class="navbar">
+  <div class="nav-logo">&#9760; API Graveyard</div>
+  <div class="nav-right">
+    <span id="nav-email" class="nav-email"></span>
+    <button class="btn-ghost" onclick="logout()">Logout</button>
+  </div>
+</nav>
+
+<div class="dash-container">
+  <div class="dash-header">
+    <div>
+      <h2>Your monitored APIs</h2>
+      <p id="summary-text" class="muted">Loading...</p>
+    </div>
+    <button class="btn-primary" onclick="openAddModal()">+ Add API</button>
+  </div>
+
+  <div id="api-list" class="api-list">
+    <div class="loading-state">Loading your APIs...</div>
+  </div>
+</div>
+
+<!-- Add API modal -->
+<div id="modal-overlay" class="modal-overlay" style="display:none" onclick="closeModal(event)">
+  <div class="modal">
+    <h3>Add an API to monitor</h3>
+    <div id="modal-error" class="error-msg" style="display:none"></div>
+    <div class="field">
+      <label>Name</label>
+      <input type="text" id="api-name" placeholder="e.g. OpenWeatherMap">
+    </div>
+    <div class="field">
+      <label>URL</label>
+      <input type="url" id="api-url" placeholder="https://api.example.com/health">
+    </div>
+    <div class="modal-actions">
+      <button class="btn-ghost" onclick="closeAddModal()">Cancel</button>
+      <button class="btn-primary" id="add-btn" onclick="addApi()">Add & ping now</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const token = localStorage.getItem('token');
+if (!token) window.location.href = '/';
+
+document.getElementById('nav-email').textContent = localStorage.getItem('email') || '';
+
+function authHeaders() {
+  return { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` };
+}
+
+function logout() {
+  localStorage.clear();
+  window.location.href = '/';
+}
+
+const STATUS_LABEL = { alive: 'Alive', dead: 'Dead', client_error: 'Client error', server_error: 'Server error', pending: 'Pending' };
+const STATUS_CLASS = { alive: 'status-alive', dead: 'status-dead', client_error: 'status-warn', server_error: 'status-error', pending: 'status-pending' };
+
+function historyDot(status) {
+  return `<span class="dot ${STATUS_CLASS[status] || 'status-pending'}" title="${STATUS_LABEL[status] || status}"></span>`;
+}
+
+function renderApis(apis) {
+  const list = document.getElementById('api-list');
+  if (!apis.length) {
+    list.innerHTML = '<div class="empty-state"><p>No APIs yet.</p><p class="muted">Add one above to start monitoring.</p></div>';
+    document.getElementById('summary-text').textContent = '0 APIs monitored';
+    return;
+  }
+  const alive = apis.filter(a => a.last_status === 'alive').length;
+  document.getElementById('summary-text').textContent =
+    `${apis.length} API${apis.length > 1 ? 's' : ''} monitored · ${alive} alive · ${apis.length - alive} with issues`;
+
+  list.innerHTML = apis.map(api => `
+    <div class="api-card">
+      <div class="api-card-top">
+        <div class="api-info">
+          <span class="status-pill ${STATUS_CLASS[api.last_status]}">${STATUS_LABEL[api.last_status]}</span>
+          <div>
+            <div class="api-name">${escHtml(api.name)}</div>
+            <div class="api-url">${escHtml(api.url)}</div>
+          </div>
+        </div>
+        <div class="api-actions">
+          <button class="btn-ghost btn-sm" onclick="pingNow(${api.id})">Ping now</button>
+          <button class="btn-ghost btn-sm btn-danger" onclick="deleteApi(${api.id})">Delete</button>
+        </div>
+      </div>
+      <div class="api-stats">
+        <div class="stat"><div class="stat-val">${api.uptime}%</div><div class="stat-label">Uptime</div></div>
+        <div class="stat"><div class="stat-val">${api.avg_ms > 0 ? api.avg_ms + 'ms' : '—'}</div><div class="stat-label">Avg response</div></div>
+        <div class="stat"><div class="stat-val">${api.last_checked ? timeAgo(api.last_checked) : 'Never'}</div><div class="stat-label">Last checked</div></div>
+      </div>
+      ${api.last_error ? `<div class="error-banner">Last error: ${escHtml(api.last_error)}</div>` : ''}
+      <div class="history-row">
+        <span class="muted" style="font-size:12px">Last ${api.history.length} pings:</span>
+        <div class="dots">${api.history.map(h => historyDot(h.status)).join('')}</div>
+      </div>
+    </div>
+  `).join('');
+}
+
+async function loadApis() {
+  try {
+    const res = await fetch('/api/apis', { headers: authHeaders() });
+    if (res.status === 401) { logout(); return; }
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    renderApis(data);
+  } catch (err) {
+    document.getElementById('api-list').innerHTML =
+      `<div class="error-msg">Failed to load APIs: ${err.message}</div>`;
+  }
+}
+
+function openAddModal() { document.getElementById('modal-overlay').style.display = 'flex'; }
+function closeAddModal() {
+  document.getElementById('modal-overlay').style.display = 'none';
+  document.getElementById('modal-error').style.display = 'none';
+  document.getElementById('api-name').value = '';
+  document.getElementById('api-url').value = '';
+}
+function closeModal(e) { if (e.target.id === 'modal-overlay') closeAddModal(); }
+
+async function addApi() {
+  const name = document.getElementById('api-name').value.trim();
+  const url = document.getElementById('api-url').value.trim();
+  const errEl = document.getElementById('modal-error');
+  const btn = document.getElementById('add-btn');
+
+  if (!name || !url) { errEl.textContent = 'Both fields are required'; errEl.style.display = 'block'; return; }
+
+  btn.textContent = 'Pinging...'; btn.disabled = true;
+  try {
+    const res = await fetch('/api/apis', {
+      method: 'POST', headers: authHeaders(),
+      body: JSON.stringify({ name, url })
+    });
+    const data = await res.json();
+    if (!res.ok) { errEl.textContent = data.error; errEl.style.display = 'block'; return; }
+    closeAddModal();
+    loadApis();
+  } catch (err) {
+    errEl.textContent = 'Network error'; errEl.style.display = 'block';
+  } finally {
+    btn.textContent = 'Add & ping now'; btn.disabled = false;
+  }
+}
+
+async function pingNow(apiId) {
+  const res = await fetch(`/api/apis/${apiId}/ping`, { method: 'POST', headers: authHeaders() });
+  if (res.ok) loadApis();
+}
+
+async function deleteApi(apiId) {
+  if (!confirm('Remove this API from monitoring?')) return;
+  await fetch(`/api/apis/${apiId}`, { method: 'DELETE', headers: authHeaders() });
+  loadApis();
+}
+
+function escHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function timeAgo(isoStr) {
+  const diff = Math.floor((Date.now() - new Date(isoStr + 'Z')) / 1000);
+  if (diff < 60) return `${diff}s ago`;
+  if (diff < 3600) return `${Math.floor(diff/60)}m ago`;
+  return `${Math.floor(diff/3600)}h ago`;
+}
+
+loadApis();
+setInterval(loadApis, 30000);
+</script>
+</body>
+</html>
