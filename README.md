@@ -8,15 +8,15 @@ A full-stack web app that pings your list of API endpoints every 5 minutes and s
 
 ## Features
 
-| Feature | How it's implemented |
-|---|---|
-| Authentication | JWT tokens via `flask-jwt-extended`, passwords hashed with `bcrypt` |
-| Protected routes | `@jwt_required()` decorator on every API route |
-| Background jobs | `APScheduler` pings all APIs every 5 minutes automatically |
-| API calls | `requests` library with 5s timeout |
-| Error handling | Classifies `Timeout`, `ConnectionError`, 4xx, and 5xx separately |
-| CRUD | Add / delete monitored APIs, all scoped to the logged-in user |
-| Database | SQLite with 3 tables: users, monitored_apis, ping_logs |
+| Feature          | How it's implemented                                                |
+| ---------------- | ------------------------------------------------------------------- |
+| Authentication   | JWT tokens via `flask-jwt-extended`, passwords hashed with `bcrypt` |
+| Protected routes | `@jwt_required()` decorator on every API route                      |
+| Background jobs  | `APScheduler` pings all APIs every 5 minutes automatically          |
+| API calls        | `requests` library with 5s timeout                                  |
+| Error handling   | Classifies `Timeout`, `ConnectionError`, 4xx, and 5xx separately    |
+| CRUD             | Add / delete monitored APIs, all scoped to the logged-in user       |
+| Database         | SQLite with 3 tables: users, monitored_apis, ping_logs              |
 
 ---
 
@@ -89,20 +89,14 @@ GET url (timeout=5s)
 
 ---
 
-## What to say in interviews
-
-> "I built an API uptime monitor in Flask. Users register and log in with JWT authentication — passwords are bcrypt hashed, and every protected route requires a valid token. Once logged in, they add API URLs to monitor. A background scheduler using APScheduler pings each URL every 5 minutes using the requests library with a 5-second timeout. Every response is classified into one of five states: alive, dead from timeout, dead from connection error, client error (4xx), or server error (5xx) — and everything is logged to SQLite. The dashboard shows uptime percentage, average response time, and a colour-coded history of the last 10 pings. It auto-refreshes every 30 seconds."
-
-That answer covers: auth, JWT, bcrypt, background jobs, HTTP, error handling, CRUD, database, and frontend — everything interviewers look for.
-
----
+#
 
 ## Test URLs to add on the dashboard
 
-| Name | URL | Expected |
-|---|---|---|
-| HTTPBin OK | https://httpbin.org/status/200 | alive |
-| HTTPBin 404 | https://httpbin.org/status/404 | client_error |
-| HTTPBin 500 | https://httpbin.org/status/500 | server_error |
-| Slow response | https://httpbin.org/delay/6 | dead (timeout) |
-| Bad URL | https://this-does-not-exist-xyz.com | dead (unreachable) |
+| Name          | URL                                 | Expected           |
+| ------------- | ----------------------------------- | ------------------ |
+| HTTPBin OK    | https://httpbin.org/status/200      | alive              |
+| HTTPBin 404   | https://httpbin.org/status/404      | client_error       |
+| HTTPBin 500   | https://httpbin.org/status/500      | server_error       |
+| Slow response | https://httpbin.org/delay/6         | dead (timeout)     |
+| Bad URL       | https://this-does-not-exist-xyz.com | dead (unreachable) |
